@@ -346,7 +346,7 @@ class LoginWindow(QWidget):
         
         # Role Selection First
         self.role_combo = QComboBox()
-        self.role_combo.addItems(["Patient", "Doctor", "Hospital", "Government"])
+        self.role_combo.addItems(["Patient", "ASHA Worker", "Doctor", "Hospital", "Government"])
         self.role_combo.currentTextChanged.connect(self.update_form_fields)
         layout.addWidget(self.role_combo)
         
@@ -461,6 +461,15 @@ class LoginWindow(QWidget):
             self.dynamic_fields_layout.addWidget(self.id_input)
             self.fullname_input.setPlaceholderText("Officer Name")
             self.id_input.setPlaceholderText("Govt Officer ID")
+        elif role == "ASHA Worker":
+            self.dynamic_fields_layout.addWidget(self.phone_input)
+            self.dynamic_fields_layout.addWidget(self.email_input)
+            self.dynamic_fields_layout.addWidget(self.id_input)
+            self.dynamic_fields_layout.addWidget(create_state_label())
+            self.dynamic_fields_layout.addWidget(self.state_combo)
+            self.fullname_input.setPlaceholderText("ASHA Worker Name")
+            self.id_input.setPlaceholderText("ASHA Worker ID (e.g. ASHA-MH-0012)")
+            self.state_combo.setCurrentText("Maharashtra")
 
     def handle_login(self):
         username = self.login_user_input.text()
@@ -478,9 +487,9 @@ class LoginWindow(QWidget):
             QMessageBox.warning(self, "Login Failed", "Invalid username or password")
 
     def handle_signup(self):
-        role_map = {"Patient": "patient", "Doctor": "doctor", "Hospital": "hospital", "Government": "govt"}
+        role_map = {"Patient": "patient", "Doctor": "doctor", "Hospital": "hospital", "Government": "govt", "ASHA Worker": "asha_worker"}
         role_text = self.role_combo.currentText()
-        role = role_map[role_text]
+        role = role_map.get(role_text, "patient")
         
         full_name = self.fullname_input.text()
         password = self.signup_pass_input.text()
@@ -500,6 +509,15 @@ class LoginWindow(QWidget):
             phone = self.phone_input.text()
             if not phone:
                 QMessageBox.warning(self, "Error", "Phone number is required.")
+                return
+            username = phone
+            state = self.state_combo.currentText()
+        elif role == "asha_worker":
+            phone = self.phone_input.text()
+            email = self.email_input.text()
+            unique_id = self.id_input.text()
+            if not phone or not unique_id:
+                QMessageBox.warning(self, "Error", "Phone and ASHA Worker ID are required.")
                 return
             username = phone
             state = self.state_combo.currentText()
@@ -535,6 +553,9 @@ class LoginWindow(QWidget):
             self.dashboard = HospitalDashboard(user_data, self.handle_logout)
         elif role == 'govt':
             self.dashboard = GovtDashboard(user_data, self.handle_logout)
+        elif role == 'asha_worker':
+            from src.ui.dashboards.asha_dashboard import AshaWorkerDashboard
+            self.dashboard = AshaWorkerDashboard(user_data, self.handle_logout)
         else:
             QMessageBox.critical(self, "Error", f"Unknown user role: {role}")
             return

@@ -4,8 +4,8 @@ import os
 class MedicineService:
     @staticmethod
     def get_csv_path():
-        root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
-        return os.path.join(root_dir, "updated_indian_medicine_data.csv")
+        from src.utils.paths import get_resource_path
+        return get_resource_path("updated_indian_medicine_data.csv")
 
     @staticmethod
     def search_medicine_by_name(query, max_results=50):

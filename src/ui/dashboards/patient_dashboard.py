@@ -99,12 +99,16 @@ class TrendChartWidget(QWidget):
             layout.addWidget(self.plot_widget)
 
 class PatientDashboard(QWidget):
-    def __init__(self, user_data, logout_callback):
+    def __init__(self, user_data, logout_callback, viewer_role=None):
         super().__init__()
         self.logout_callback = logout_callback
         self.user_data = user_data
+        self.viewer_role = viewer_role
         from src.ui.vm_launcher import ACTIVE_VM_PROFILE
-        self.setWindowTitle(f"Patient Dashboard [UTM VM: {ACTIVE_VM_PROFILE['name']}]")
+        if self.viewer_role == 'asha_worker':
+            self.setWindowTitle(f"Patient Health Records (ASHA Worker View: {user_data.get('full_name')}) [UTM VM: {ACTIVE_VM_PROFILE['name']}]")
+        else:
+            self.setWindowTitle(f"Patient Dashboard [UTM VM: {ACTIVE_VM_PROFILE['name']}]")
         self.resize(1200, 800)
         self.setMinimumSize(800, 600)
         
@@ -171,7 +175,7 @@ class PatientDashboard(QWidget):
         sidebar_layout.addStretch()
         
         # Logout Button
-        self.logout_btn = QPushButton("Logout")
+        self.logout_btn = QPushButton("Close Patient View" if self.viewer_role == 'asha_worker' else "Logout")
         self.logout_btn.clicked.connect(self.logout_callback)
         sidebar_layout.addWidget(self.logout_btn)
         
@@ -182,6 +186,21 @@ class PatientDashboard(QWidget):
         
         content_main_layout = QVBoxLayout(self.content_area)
         content_main_layout.setContentsMargins(0,0,0,0)
+
+        # ASHA Worker Shared Mode Banner
+        if self.viewer_role == 'asha_worker':
+            banner_frame = QFrame()
+            banner_frame.setStyleSheet("background: #064e3b; border-bottom: 2px solid #10b981; padding: 6px 16px;")
+            banner_layout = QHBoxLayout(banner_frame)
+            banner_layout.setContentsMargins(12, 6, 12, 6)
+            b_text = QLabel(f"👩‍⚕️ <b>Viewing as ASHA Worker:</b> Managing patient records for <b>{self.user_data.get('full_name')}</b> (ID: #{self.user_data.get('id')}) • All entries & changes sync bidirectionally in real-time.")
+            b_text.setStyleSheet("color: #ecfdf5; font-size: 13px;")
+            banner_layout.addWidget(b_text)
+            return_btn = QPushButton("← Return to ASHA Portal")
+            return_btn.setStyleSheet("background: #10b981; color: white; font-weight: bold; padding: 6px 14px; border-radius: 4px; font-size: 12px;")
+            return_btn.clicked.connect(self.logout_callback)
+            banner_layout.addWidget(return_btn, alignment=Qt.AlignmentFlag.AlignRight)
+            content_main_layout.addWidget(banner_frame)
         
         self.stack = QStackedWidget()
         content_main_layout.addWidget(self.stack)

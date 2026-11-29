@@ -581,8 +581,9 @@ class MedibriefAnalyzerDialog(QDialog):
             return False
         try:
             # 1. Copy the uploaded file permanently into our data folder
+            from src.utils.paths import get_uploads_dir
             file_name = os.path.basename(self.pdf_path)
-            dest_dir = os.path.join(str(Path(__file__).parent.parent.parent.parent), "data", "uploads")
+            dest_dir = get_uploads_dir()
             os.makedirs(dest_dir, exist_ok=True)
             new_path = os.path.join(dest_dir, file_name)
             if self.pdf_path != new_path:

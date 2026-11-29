@@ -4,7 +4,9 @@ from PyQt6.QtWidgets import (
 from src.ui.styles import get_sidebar_style, CONTENT_STYLE
 from src.database import get_govt_stats
 from src.ui.components.analytics_card import StatCard, DiseaseTrendWidget, ResourceMonitorWidget, InteractiveAnalyticsWidget
-from src.ui.components.govt_tabs import GovtReportsWidget, GovtGrantApprovalWidget
+from src.ui.components.govt_tabs import (
+    GovtReportsWidget, GovtGrantApprovalWidget, PHCAlertsWidget, PHCMessagingWidget
+)
 from src.ui.components.blockchain_viewer import BlockchainViewerWidget
 from src.services.ai_service import AIService
 
@@ -42,7 +44,17 @@ class GovtDashboard(QWidget):
         
         # Menu Items
         self.menu_btns = {}
-        menu_items = ["Overview", "Health Trends", "Disease Surveillance", "Resource Monitor", "Hospital Grants", "Reports", "⛓️ Blockchain Audit"]
+        menu_items = [
+            "Overview", 
+            "Health Trends", 
+            "Disease Surveillance", 
+            "Resource Monitor", 
+            "Hospital Grants", 
+            "Reports",
+            "🏥 PHC Alerts",
+            "💬 ASHA Messages",
+            "⛓️ Blockchain Audit"
+        ]
         
         for item in menu_items:
             btn = QPushButton(item)
@@ -98,7 +110,15 @@ class GovtDashboard(QWidget):
         self.reports_page = GovtReportsWidget()
         self.stack.addWidget(self.reports_page)
 
-        # Page 6: Blockchain Audit
+        # Page 6: PHC Alerts
+        self.phc_alerts_page = PHCAlertsWidget(govt_user_id=self.user_data['id'])
+        self.stack.addWidget(self.phc_alerts_page)
+
+        # Page 7: ASHA Messages Hub
+        self.phc_messages_page = PHCMessagingWidget(govt_user_id=self.user_data['id'])
+        self.stack.addWidget(self.phc_messages_page)
+
+        # Page 8: Blockchain Audit
         self.blockchain_page = BlockchainViewerWidget(patient_id=None)
         self.stack.addWidget(self.blockchain_page)
         
@@ -109,40 +129,35 @@ class GovtDashboard(QWidget):
 
     def switch_page(self, page_name):
         for name, btn in self.menu_btns.items():
-             if name != page_name: btn.setChecked(False)
-        self.menu_btns[page_name].setChecked(True)
+            if name != page_name:
+                btn.setChecked(False)
+        if page_name in self.menu_btns:
+            self.menu_btns[page_name].setChecked(True)
         
-        if page_name == "Overview": self.stack.setCurrentIndex(0)
-        elif page_name == "Health Trends": self.stack.setCurrentIndex(1)
-        elif page_name == "Disease Surveillance": self.stack.setCurrentIndex(2)
-        elif page_name == "Resource Monitor": self.stack.setCurrentIndex(3)
+        if page_name == "Overview":
+            self.stack.setCurrentIndex(0)
+        elif page_name == "Health Trends":
+            self.stack.setCurrentIndex(1)
+        elif page_name == "Disease Surveillance":
+            self.stack.setCurrentIndex(2)
+        elif page_name == "Resource Monitor":
+            self.stack.setCurrentIndex(3)
         elif page_name == "Hospital Grants":
             self.grants_page.load_data()
             self.stack.setCurrentIndex(4)
         elif page_name == "Reports": 
             self.reports_page.load_data()
             self.stack.setCurrentIndex(5)
+        elif page_name == "🏥 PHC Alerts":
+            self.phc_alerts_page.load_alerts()
+            self.stack.setCurrentIndex(6)
+        elif page_name == "💬 ASHA Messages":
+            self.phc_messages_page.populate_dropdowns()
+            self.phc_messages_page.load_messages()
+            self.stack.setCurrentIndex(7)
         elif page_name == "⛓️ Blockchain Audit":
             self.blockchain_page.load_data()
-            self.stack.setCurrentIndex(6)
-        
-        main_layout.addWidget(self.sidebar)
-        main_layout.addWidget(self.content_area)
-        
-        self.setLayout(main_layout)
-
-    def switch_page(self, page_name):
-        for name, btn in self.menu_btns.items():
-             if name != page_name: btn.setChecked(False)
-        self.menu_btns[page_name].setChecked(True)
-        
-        if page_name == "Overview": self.stack.setCurrentIndex(0)
-        elif page_name == "Health Trends": self.stack.setCurrentIndex(1)
-        elif page_name == "Disease Surveillance": self.stack.setCurrentIndex(2)
-        elif page_name == "Resource Monitor": self.stack.setCurrentIndex(3)
-        elif page_name == "Reports": 
-            self.reports_page.load_data()
-            self.stack.setCurrentIndex(4)
+            self.stack.setCurrentIndex(8)
 
     def create_overview_page(self):
         page = QWidget()

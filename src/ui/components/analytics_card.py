@@ -168,8 +168,8 @@ class InteractiveAnalyticsWidget(QWidget):
         from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 
         # ── Fetch reason distribution from referrals ──────────────────────────
-        BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        DB_NAME = os.path.join(BASE_DIR, "data", "swasthya_v1.db")
+        from src.utils.paths import get_db_path
+        DB_NAME = get_db_path()
 
         reason_data = {}
         try:

@@ -35,6 +35,16 @@ ROLE_THEMES = {
         "primary": "#475569",   # Slate 600
         "bg_sidebar": "#111827", # Gray 900
         "gradient": "qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #111827, stop:1 #1f2937)"
+    },
+    "asha": {
+        "primary": "#10b981",   # Emerald 500
+        "bg_sidebar": "#064e3b", # Emerald 900
+        "gradient": "qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #064e3b, stop:1 #065f46)"
+    },
+    "asha_worker": {
+        "primary": "#10b981",   # Emerald 500
+        "bg_sidebar": "#064e3b", # Emerald 900
+        "gradient": "qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #064e3b, stop:1 #065f46)"
     }
 }
 

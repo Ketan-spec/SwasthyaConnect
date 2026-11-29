@@ -1,0 +1,27 @@
+services:
+  swasthyaconnect:
+    build: .
+    container_name: swasthyaconnect-app
+    environment:
+      # Forward GUI to host X11 server (Linux DISPLAY, macOS XQuartz, or Windows WSLg)
+      - DISPLAY=${DISPLAY:-host.docker.internal:0}
+      - QT_X11_NO_MITSHM=1
+      - OLLAMA_HOST=http://ollama:11434
+    volumes:
+      - ./data:/app/data
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+    depends_on:
+      - ollama
+    network_mode: bridge
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: swasthyaconnect-ollama
+    volumes:
+      - ollama_models:/root/.ollama
+    ports:
+      - "11434:11434"
+
+volumes:
+  ollama_models:
+

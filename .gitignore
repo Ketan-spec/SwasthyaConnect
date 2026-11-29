@@ -16,6 +16,11 @@ env/
 *.db
 *.csv
 
+# Ignore PyInstaller build artifacts
+build/
+dist/
+data/uploads/
+
 # Ignore local storage and uploads
 storage/
 uploads/

@@ -14,10 +14,13 @@ from reportlab.pdfbase.ttfonts import TTFont
 
 def register_devanagari_fonts(base_dir: str):
     """Registers NotoSansDevanagari Regular and Bold fonts from any available assets folder."""
+    from src.utils.paths import get_resource_path
     candidate_dirs = [
         os.path.join(base_dir, "assets", "fonts"),
         os.path.join(base_dir, "src", "assets", "fonts"),
         os.path.join(base_dir, "medibrief", "fonts"),
+        get_resource_path("src", "assets", "fonts"),
+        get_resource_path("medibrief", "fonts"),
         os.path.abspath("src/assets/fonts"),
         os.path.abspath("medibrief/fonts"),
     ]

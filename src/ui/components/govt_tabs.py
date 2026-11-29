@@ -1,11 +1,17 @@
-from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QTableWidget, 
-    QTableWidgetItem, QHeaderView, QMessageBox, QFileDialog, QLineEdit
-)
-from PyQt6.QtCore import Qt
-from src.database import DB_NAME
+import json
 import sqlite3
 from datetime import datetime
+from PyQt6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QTableWidget, 
+    QTableWidgetItem, QHeaderView, QMessageBox, QFileDialog, QLineEdit,
+    QDialog, QFormLayout, QTextEdit, QComboBox, QGroupBox, QFrame
+)
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QColor, QFont
+from src.database import (
+    DB_NAME, get_phc_alerts, send_phc_message, get_all_phc_messages,
+    get_all_asha_workers, get_patients_for_asha
+)
 
 class GovtReportsWidget(QWidget):
     # Generates a state-wide summary report for government officials
@@ -256,3 +262,452 @@ class GovtGrantApprovalWidget(QWidget):
             self.load_data()
         else:
             QMessageBox.warning(self, "Error", msg)
+
+
+class SendPHCMessageDialog(QDialog):
+    """Dialog for a PHC Government officer to send a direct directive/referral to an ASHA worker."""
+    def __init__(self, alert_data, govt_user_id, parent=None):
+        super().__init__(parent)
+        self.alert_data = alert_data
+        self.govt_user_id = govt_user_id
+        self.setWindowTitle("PHC Directive & Referral Dispatch")
+        self.setMinimumWidth(520)
+        self.setStyleSheet("background-color: #ffffff; color: #1e293b; font-family: Inter, sans-serif;")
+
+        layout = QVBoxLayout(self)
+        layout.setSpacing(14)
+        layout.setContentsMargins(20, 20, 20, 20)
+
+        # Header banner
+        is_crit = alert_data.get('risk_level') == 'Critical'
+        tag_color = "#dc2626" if is_crit else "#d97706"
+        tag_bg = "#fee2e2" if is_crit else "#fef3c7"
+
+        info_frame = QFrame()
+        info_frame.setStyleSheet(f"background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;")
+        info_layout = QVBoxLayout(info_frame)
+        info_layout.setSpacing(6)
+        
+        title_lbl = QLabel(f"<b>Dispatch to:</b> ASHA Worker <b>{alert_data.get('asha_name', 'ASHA Worker')}</b> ({alert_data.get('asha_phone', 'N/A')})")
+        title_lbl.setStyleSheet("font-size: 13px; color: #0f172a;")
+        info_layout.addWidget(title_lbl)
+
+        patient_lbl = QLabel(f"<b>Patient:</b> {alert_data.get('patient_name')} (ID #{alert_data.get('patient_id')}) • "
+                            f"<span style='background: {tag_bg}; color: {tag_color}; padding: 2px 6px; border-radius: 4px; font-weight: bold;'>{alert_data.get('risk_level')} RISK</span>")
+        patient_lbl.setStyleSheet("font-size: 13px; color: #334155;")
+        info_layout.addWidget(patient_lbl)
+        layout.addWidget(info_frame)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        self.type_combo = QComboBox()
+        self.type_combo.addItems(["REFERRAL", "ALERT", "INFO"])
+        self.type_combo.setStyleSheet("padding: 6px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 13px;")
+        form.addRow("Directive Type:", self.type_combo)
+
+        # Prepopulate smart recommendation
+        if is_crit:
+            default_text = (
+                f"CRITICAL MEDICAL DIRECTIVE: Patient {alert_data.get('patient_name')} has critical vital anomalies "
+                f"flagged during the survey. Please immediately assist in arranging transport and escort the patient "
+                f"to the nearest Primary Health Centre / Taluka Hospital for emergency clinical evaluation."
+            )
+        else:
+            default_text = (
+                f"CLINICAL ADVISORY: Patient {alert_data.get('patient_name')} vitals indicate moderate risk flags. "
+                f"Please conduct an in-person follow-up visit within 48 hours to monitor blood pressure/sugar, and ensure "
+                f"compliance with prescribed medication."
+            )
+
+        self.msg_edit = QTextEdit()
+        self.msg_edit.setPlainText(default_text)
+        self.msg_edit.setStyleSheet("padding: 8px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 13px;")
+        self.msg_edit.setMinimumHeight(110)
+        form.addRow("Directive Body:", self.msg_edit)
+        layout.addLayout(form)
+
+        # Buttons
+        btn_layout = QHBoxLayout()
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.setStyleSheet("padding: 8px 16px; border: 1px solid #cbd5e1; border-radius: 6px; color: #64748b; font-weight: 600;")
+        cancel_btn.clicked.connect(self.reject)
+        btn_layout.addWidget(cancel_btn)
+
+        send_btn = QPushButton("🚀 Dispatch Directive to ASHA")
+        send_btn.setStyleSheet("background: #0284c7; color: white; font-weight: bold; padding: 8px 20px; border-radius: 6px;")
+        send_btn.clicked.connect(self.handle_send)
+        btn_layout.addWidget(send_btn)
+
+        layout.addLayout(btn_layout)
+
+    def handle_send(self):
+        msg = self.msg_edit.toPlainText().strip()
+        if not msg:
+            QMessageBox.warning(self, "Validation Error", "Directive body cannot be empty.")
+            return
+        mtype = self.type_combo.currentText()
+        ok = send_phc_message(
+            from_govt_id=self.govt_user_id,
+            to_asha_id=self.alert_data['asha_worker_id'],
+            patient_id=self.alert_data['patient_id'],
+            patient_name=self.alert_data.get('patient_name', 'Patient'),
+            message=msg,
+            message_type=mtype
+        )
+        if ok:
+            QMessageBox.information(self, "Success", f"Directive successfully sent to ASHA worker {self.alert_data.get('asha_name')}.")
+            self.accept()
+        else:
+            QMessageBox.warning(self, "Failed", "Could not dispatch directive. Please check database connection.")
+
+
+class PHCAlertsWidget(QWidget):
+    """Primary Health Centre Alerts — Displays Critical & Warning surveys from ASHA workers."""
+    def __init__(self, govt_user_id=1):
+        super().__init__()
+        self.govt_user_id = govt_user_id
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(30, 30, 30, 30)
+        layout.setSpacing(16)
+
+        # Header row
+        header = QHBoxLayout()
+        title_box = QVBoxLayout()
+        title = QLabel("🏥 PHC Clinical Alerts & Rural Triage")
+        title.setStyleSheet("font-size: 22px; font-weight: bold; color: #0f172a;")
+        sub = QLabel("Automated clinical risk flags triggered by door-to-door ASHA health surveys.")
+        sub.setStyleSheet("font-size: 13px; color: #64748b;")
+        title_box.addWidget(title)
+        title_box.addWidget(sub)
+        header.addLayout(title_box)
+
+        header.addStretch()
+        refresh_btn = QPushButton("🔄 Refresh Alerts")
+        refresh_btn.setStyleSheet("background: #f1f5f9; border: 1px solid #cbd5e1; padding: 8px 16px; border-radius: 6px; font-weight: 600; color: #1e293b;")
+        refresh_btn.clicked.connect(self.load_alerts)
+        header.addWidget(refresh_btn)
+        layout.addLayout(header)
+
+        # Alerts summary stats card
+        self.stats_card = QLabel()
+        self.stats_card.setStyleSheet("background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 16px; font-size: 13px; color: #334155;")
+        layout.addWidget(self.stats_card)
+
+        # Table
+        self.table = QTableWidget()
+        self.table.setColumnCount(8)
+        self.table.setHorizontalHeaderLabels([
+            "Survey Date", "Patient Name", "Phone", "State", "ASHA Worker", "Risk Level", "Flagged Vitals & Reasons", "Action"
+        ])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
+        self.table.verticalHeader().setDefaultSectionSize(48)
+        self.table.setStyleSheet("""
+            QTableWidget {
+                background: white;
+                border: 1px solid #e2e8f0;
+                border-radius: 8px;
+                gridline-color: #f1f5f9;
+                font-size: 12px;
+            }
+            QHeaderView::section {
+                background-color: #f8fafc;
+                font-weight: bold;
+                padding: 10px 8px;
+                border: none;
+                border-bottom: 2px solid #e2e8f0;
+                color: #475569;
+            }
+        """)
+        layout.addWidget(self.table)
+        self.load_alerts()
+
+    def load_alerts(self):
+        alerts = get_phc_alerts()
+        crit_count = sum(1 for a in alerts if a.get('risk_level') == 'Critical')
+        warn_count = sum(1 for a in alerts if a.get('risk_level') == 'Warning')
+        self.stats_card.setText(f"📊 <b>Active Clinical Flags:</b> <span style='color: #dc2626; font-weight: bold;'>{crit_count} Critical</span> &nbsp;|&nbsp; <span style='color: #d97706; font-weight: bold;'>{warn_count} Warning</span> &nbsp;|&nbsp; Total Pending Triage: {len(alerts)}")
+
+        self.table.setRowCount(len(alerts))
+        for row, a in enumerate(alerts):
+            # 0: Date
+            dt_str = a.get('survey_date') or a.get('timestamp', '')[:10]
+            self.table.setItem(row, 0, QTableWidgetItem(str(dt_str)))
+
+            # 1: Patient Name
+            p_name = a.get('patient_name', 'Unknown')
+            if a.get('is_pregnant'):
+                p_name += f" (🤰 {a.get('pregnancy_weeks', '?')} wks)"
+            self.table.setItem(row, 1, QTableWidgetItem(p_name))
+
+            # 2: Phone
+            self.table.setItem(row, 2, QTableWidgetItem(str(a.get('patient_phone') or 'N/A')))
+
+            # 3: State
+            self.table.setItem(row, 3, QTableWidgetItem(str(a.get('patient_state') or 'Maharashtra')))
+
+            # 4: ASHA Worker
+            asha_name = a.get('asha_name', 'ASHA')
+            self.table.setItem(row, 4, QTableWidgetItem(asha_name))
+
+            # 5: Risk Level
+            risk = a.get('risk_level', 'Normal')
+            risk_item = QTableWidgetItem(f"🔴 {risk}" if risk == 'Critical' else f"🟡 {risk}")
+            risk_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            if risk == 'Critical':
+                risk_item.setForeground(QColor("#dc2626"))
+                risk_item.setBackground(QColor("#fee2e2"))
+                risk_item.setFont(QFont("Inter", 11, QFont.Weight.Bold))
+            else:
+                risk_item.setForeground(QColor("#b45309"))
+                risk_item.setBackground(QColor("#fef3c7"))
+                risk_item.setFont(QFont("Inter", 11, QFont.Weight.Bold))
+            self.table.setItem(row, 5, risk_item)
+
+            # 6: Flagged details
+            raw_flags = a.get('risk_flags') or '[]'
+            flag_texts = []
+            try:
+                flags_data = json.loads(raw_flags) if isinstance(raw_flags, str) else raw_flags
+                for f in flags_data:
+                    param = f.get('parameter', '')
+                    val = f.get('value', '')
+                    unit = f.get('unit', '')
+                    msg = f.get('message', '')
+                    flag_texts.append(f"{param}: {val} {unit} ({msg})")
+            except Exception:
+                flag_texts = [str(raw_flags)]
+
+            # Vitals snippet
+            vitals_parts = []
+            if a.get('blood_pressure_sys') and a.get('blood_pressure_dia'):
+                vitals_parts.append(f"BP {a.get('blood_pressure_sys')}/{a.get('blood_pressure_dia')}")
+            if a.get('heart_rate'):
+                vitals_parts.append(f"HR {a.get('heart_rate')} bpm")
+            if a.get('spo2'):
+                vitals_parts.append(f"SpO2 {a.get('spo2')}%")
+            if a.get('hemoglobin'):
+                vitals_parts.append(f"Hb {a.get('hemoglobin')} g/dL")
+            if a.get('blood_sugar'):
+                vitals_parts.append(f"Sugar {a.get('blood_sugar')} mg/dL")
+
+            vitals_summary = " | ".join(vitals_parts)
+            reasons_summary = "; ".join(flag_texts)
+            cell_text = f"{reasons_summary}\n[{vitals_summary}]" if vitals_summary else reasons_summary
+            self.table.setItem(row, 6, QTableWidgetItem(cell_text))
+
+            # 7: Action Button
+            action_btn = QPushButton("📩 Send Referral")
+            if risk == 'Critical':
+                action_btn.setStyleSheet("background: #dc2626; color: white; font-weight: bold; padding: 6px 12px; border-radius: 5px;")
+            else:
+                action_btn.setStyleSheet("background: #d97706; color: white; font-weight: bold; padding: 6px 12px; border-radius: 5px;")
+            action_btn.clicked.connect(lambda checked, alert_item=a: self.open_dispatch_dialog(alert_item))
+            self.table.setCellWidget(row, 7, action_btn)
+
+    def open_dispatch_dialog(self, alert_data):
+        dlg = SendPHCMessageDialog(alert_data, self.govt_user_id, self)
+        dlg.exec()
+
+
+class PHCMessagingWidget(QWidget):
+    """PHC Directives & ASHA Communications Hub for Government Officials."""
+    def __init__(self, govt_user_id=1):
+        super().__init__()
+        self.govt_user_id = govt_user_id
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(30, 30, 30, 30)
+        layout.setSpacing(18)
+
+        # Header
+        hdr = QVBoxLayout()
+        title = QLabel("💬 PHC & ASHA Communications Hub")
+        title.setStyleSheet("font-size: 22px; font-weight: bold; color: #0f172a;")
+        sub = QLabel("Issue official medical directives, emergency referrals, and maternal care guidance to field ASHA workers.")
+        sub.setStyleSheet("font-size: 13px; color: #64748b;")
+        hdr.addWidget(title)
+        hdr.addWidget(sub)
+        layout.addLayout(hdr)
+
+        # Compose Card
+        compose_box = QGroupBox("Compose New PHC Directive")
+        compose_box.setStyleSheet("""
+            QGroupBox {
+                background: white;
+                border: 1px solid #e2e8f0;
+                border-radius: 8px;
+                font-weight: bold;
+                font-size: 14px;
+                padding-top: 20px;
+                margin-top: 10px;
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                subcontrol-position: top left;
+                padding: 0 10px;
+                color: #0284c7;
+            }
+        """)
+        compose_layout = QVBoxLayout(compose_box)
+        compose_layout.setSpacing(12)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        # ASHA worker selector
+        self.asha_combo = QComboBox()
+        self.asha_combo.setStyleSheet("padding: 6px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 13px;")
+        form.addRow("Target ASHA Worker:", self.asha_combo)
+
+        # Patient name / selector
+        self.patient_combo = QComboBox()
+        self.patient_combo.setStyleSheet("padding: 6px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 13px;")
+        form.addRow("Regarding Patient:", self.patient_combo)
+
+        # Message type
+        self.type_combo = QComboBox()
+        self.type_combo.addItems(["REFERRAL", "ALERT", "INFO"])
+        self.type_combo.setStyleSheet("padding: 6px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 13px;")
+        form.addRow("Directive Type:", self.type_combo)
+
+        # Message body
+        self.msg_edit = QTextEdit()
+        self.msg_edit.setPlaceholderText("Enter official instructions, PHC doctor referral details, or required intervention...")
+        self.msg_edit.setStyleSheet("padding: 8px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 13px;")
+        self.msg_edit.setMaximumHeight(85)
+        form.addRow("Directive Content:", self.msg_edit)
+        compose_layout.addLayout(form)
+
+        # Send row
+        send_row = QHBoxLayout()
+        send_row.addStretch()
+        send_btn = QPushButton("🚀 Send PHC Directive")
+        send_btn.setStyleSheet("background: #0284c7; color: white; font-weight: bold; padding: 10px 24px; border-radius: 6px;")
+        send_btn.clicked.connect(self.handle_send_directive)
+        send_row.addWidget(send_btn)
+        compose_layout.addLayout(send_row)
+
+        layout.addWidget(compose_box)
+
+        # History Header & Table
+        hist_header = QHBoxLayout()
+        hist_title = QLabel("📋 Dispatch History (Sent Directives)")
+        hist_title.setStyleSheet("font-size: 16px; font-weight: bold; color: #1e293b;")
+        hist_header.addWidget(hist_title)
+        hist_header.addStretch()
+        refresh_hist_btn = QPushButton("🔄 Refresh")
+        refresh_hist_btn.setStyleSheet("background: #f1f5f9; border: 1px solid #cbd5e1; padding: 6px 14px; border-radius: 4px; font-weight: 600; color: #334155;")
+        refresh_hist_btn.clicked.connect(self.load_messages)
+        hist_header.addWidget(refresh_hist_btn)
+        layout.addLayout(hist_header)
+
+        self.history_table = QTableWidget()
+        self.history_table.setColumnCount(7)
+        self.history_table.setHorizontalHeaderLabels([
+            "Timestamp", "ASHA Worker", "Phone", "Patient", "Type", "Status", "Message Content"
+        ])
+        self.history_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        self.history_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.history_table.horizontalHeader().setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
+        self.history_table.setStyleSheet("""
+            QTableWidget {
+                background: white;
+                border: 1px solid #e2e8f0;
+                border-radius: 8px;
+                gridline-color: #f1f5f9;
+                font-size: 12px;
+            }
+            QHeaderView::section {
+                background-color: #f8fafc;
+                font-weight: bold;
+                padding: 8px;
+                border: none;
+                border-bottom: 2px solid #e2e8f0;
+                color: #475569;
+            }
+        """)
+        layout.addWidget(self.history_table)
+
+        self.populate_dropdowns()
+        self.load_messages()
+
+    def populate_dropdowns(self):
+        self.asha_combo.clear()
+        workers = get_all_asha_workers()
+        for w in workers:
+            display_name = f"{w['full_name']} ({w.get('unique_id') or w.get('phone')}) — {w.get('state', 'Maharashtra')}"
+            self.asha_combo.addItem(display_name, w['id'])
+
+        if not workers:
+            self.asha_combo.addItem("No registered ASHA workers found", None)
+
+        self.patient_combo.clear()
+        self.patient_combo.addItem("General / No Specific Patient", None)
+        patients = get_patients_for_asha()
+        for p in patients:
+            self.patient_combo.addItem(f"{p['full_name']} (Phone: {p.get('phone')}, {p.get('state')})", p['id'])
+
+    def handle_send_directive(self):
+        asha_id = self.asha_combo.currentData()
+        if not asha_id:
+            QMessageBox.warning(self, "Error", "Please select a registered ASHA worker.")
+            return
+
+        msg = self.msg_edit.toPlainText().strip()
+        if not msg:
+            QMessageBox.warning(self, "Error", "Directive message cannot be empty.")
+            return
+
+        p_id = self.patient_combo.currentData()
+        p_name = self.patient_combo.currentText() if p_id else "Community / General"
+        if p_id:
+            p_name = p_name.split(" (")[0]
+
+        mtype = self.type_combo.currentText()
+        ok = send_phc_message(
+            from_govt_id=self.govt_user_id,
+            to_asha_id=asha_id,
+            patient_id=p_id or 0,
+            patient_name=p_name,
+            message=msg,
+            message_type=mtype
+        )
+        if ok:
+            QMessageBox.information(self, "Success", "Directive successfully dispatched to ASHA worker.")
+            self.msg_edit.clear()
+            self.load_messages()
+        else:
+            QMessageBox.warning(self, "Error", "Failed to dispatch message.")
+
+    def load_messages(self):
+        messages = get_all_phc_messages()
+        self.history_table.setRowCount(len(messages))
+        for row, m in enumerate(messages):
+            self.history_table.setItem(row, 0, QTableWidgetItem(str(m.get('timestamp', ''))[:19]))
+            self.history_table.setItem(row, 1, QTableWidgetItem(str(m.get('to_asha_name') or 'ASHA Worker')))
+            self.history_table.setItem(row, 2, QTableWidgetItem(str(m.get('to_asha_phone') or 'N/A')))
+            self.history_table.setItem(row, 3, QTableWidgetItem(str(m.get('patient_name') or 'General')))
+
+            mtype = m.get('message_type', 'INFO')
+            type_item = QTableWidgetItem(mtype)
+            if mtype == 'REFERRAL':
+                type_item.setForeground(QColor("#0284c7"))
+                type_item.setFont(QFont("Inter", 11, QFont.Weight.Bold))
+            elif mtype == 'ALERT':
+                type_item.setForeground(QColor("#dc2626"))
+                type_item.setFont(QFont("Inter", 11, QFont.Weight.Bold))
+            self.history_table.setItem(row, 4, type_item)
+
+            status_str = "✓ Read" if m.get('is_read') else "⏳ Delivered"
+            status_item = QTableWidgetItem(status_str)
+            if m.get('is_read'):
+                status_item.setForeground(QColor("#16a34a"))
+            else:
+                status_item.setForeground(QColor("#ea580c"))
+            self.history_table.setItem(row, 5, status_item)
+
+            self.history_table.setItem(row, 6, QTableWidgetItem(str(m.get('message', ''))))
+

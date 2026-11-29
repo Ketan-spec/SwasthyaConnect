@@ -34,10 +34,10 @@ def get_user_language(user_id: int) -> str:
         # Fallback if preferred_lang column is missing
         return "en"
 
-# Use absolute path to ensure DB is always found regardless of CWD
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-PROJECT_ROOT = os.path.dirname(BASE_DIR)
-DB_NAME = os.path.join(PROJECT_ROOT, "data", "swasthya_v1.db")
+# Use portable path resolver so DB works both from source and frozen executables
+from src.utils.paths import get_project_root, get_db_path
+PROJECT_ROOT = get_project_root()
+DB_NAME = get_db_path()
 
 def initialize_database():
     """Initializes the database, creates all tables, and initializes the blockchain."""
@@ -220,7 +220,51 @@ def initialize_database():
             FOREIGN KEY (patient_id) REFERENCES users (id)
         )
     ''')
-    
+
+    # ── ASHA Worker Health Surveys Table ─────────────────────────────────────
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS asha_health_surveys (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            asha_worker_id INTEGER NOT NULL,
+            patient_id INTEGER NOT NULL,
+            survey_date TEXT NOT NULL,
+            temperature REAL,
+            blood_pressure_sys INTEGER,
+            blood_pressure_dia INTEGER,
+            heart_rate INTEGER,
+            spo2 INTEGER,
+            weight_kg REAL,
+            hemoglobin REAL,
+            blood_sugar REAL,
+            is_pregnant INTEGER DEFAULT 0,
+            pregnancy_weeks INTEGER,
+            notes TEXT,
+            risk_flags TEXT,
+            risk_level TEXT DEFAULT 'Normal',
+            phc_notified INTEGER DEFAULT 0,
+            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (asha_worker_id) REFERENCES users (id),
+            FOREIGN KEY (patient_id) REFERENCES users (id)
+        )
+    ''')
+
+    # ── PHC Messages Table (Govt/PHC ↔ ASHA Worker) ────────────────────────
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS phc_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            from_govt_id INTEGER NOT NULL,
+            to_asha_id INTEGER NOT NULL,
+            patient_id INTEGER,
+            patient_name TEXT,
+            message TEXT NOT NULL,
+            message_type TEXT DEFAULT 'INFO',
+            is_read INTEGER DEFAULT 0,
+            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (from_govt_id) REFERENCES users (id),
+            FOREIGN KEY (to_asha_id) REFERENCES users (id)
+        )
+    ''')
+
     conn.commit()
     conn.close()
     print("Database initialized (Clean Slate - v1).")
@@ -1273,3 +1317,270 @@ def get_patient_vitals_timeline(patient_id):
     except Exception as e:
         print(f"Error building vitals timeline: {e}")
         return []
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# ASHA Worker & PHC Functions
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def get_patients_for_asha(state=None):
+    """Returns all registered patients, optionally filtered by state, for ASHA worker patient list."""
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        if state and state != 'All':
+            cursor.execute("""
+                SELECT id, full_name, phone, email, state 
+                FROM users WHERE LOWER(role) = 'patient' AND state = ?
+                ORDER BY full_name ASC
+            """, (state,))
+        else:
+            cursor.execute("""
+                SELECT id, full_name, phone, email, state 
+                FROM users WHERE LOWER(role) = 'patient'
+                ORDER BY full_name ASC
+            """)
+        rows = cursor.fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        print(f"Error fetching patients for ASHA: {e}")
+        return []
+
+def save_asha_health_survey(asha_worker_id, patient_id, survey_date, temperature=None,
+                            bp_sys=None, bp_dia=None, heart_rate=None, spo2=None,
+                            weight_kg=None, hemoglobin=None, blood_sugar=None,
+                            is_pregnant=False, pregnancy_weeks=None, notes=None,
+                            risk_flags=None, risk_level='Normal', phc_notified=False):
+    """Saves a door-to-door ASHA health survey and seals in blockchain."""
+    import json as _json
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        cursor = conn.cursor()
+        risk_flags_json = _json.dumps(risk_flags) if risk_flags else '[]'
+        cursor.execute('''
+            INSERT INTO asha_health_surveys 
+            (asha_worker_id, patient_id, survey_date, temperature, blood_pressure_sys,
+             blood_pressure_dia, heart_rate, spo2, weight_kg, hemoglobin, blood_sugar,
+             is_pregnant, pregnancy_weeks, notes, risk_flags, risk_level, phc_notified)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (asha_worker_id, patient_id, survey_date, temperature, bp_sys, bp_dia,
+              heart_rate, spo2, weight_kg, hemoglobin, blood_sugar,
+              1 if is_pregnant else 0, pregnancy_weeks, notes,
+              risk_flags_json, risk_level, 1 if phc_notified else 0))
+        survey_id = cursor.lastrowid
+        conn.commit()
+        conn.close()
+
+        # Blockchain audit
+        try:
+            al = _get_audit_log()
+            if al and hasattr(al, 'log_event'):
+                al.log_event(
+                    event_type='ASHA_HEALTH_SURVEY',
+                    data={
+                        'survey_id': survey_id,
+                        'asha_worker_id': asha_worker_id,
+                        'patient_id': patient_id,
+                        'risk_level': risk_level,
+                        'phc_notified': phc_notified,
+                    }
+                )
+        except Exception:
+            pass
+
+        return True, survey_id
+    except Exception as e:
+        print(f"Error saving ASHA health survey: {e}")
+        return False, str(e)
+
+def get_asha_surveys(asha_worker_id=None, patient_id=None):
+    """Returns health surveys, filtered by ASHA worker and/or patient."""
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        query = '''
+            SELECT s.*, 
+                   u_patient.full_name as patient_name,
+                   u_patient.phone as patient_phone,
+                   u_asha.full_name as asha_name
+            FROM asha_health_surveys s
+            JOIN users u_patient ON s.patient_id = u_patient.id
+            JOIN users u_asha ON s.asha_worker_id = u_asha.id
+        '''
+        conditions = []
+        params = []
+        if asha_worker_id:
+            conditions.append('s.asha_worker_id = ?')
+            params.append(asha_worker_id)
+        if patient_id:
+            conditions.append('s.patient_id = ?')
+            params.append(patient_id)
+        if conditions:
+            query += ' WHERE ' + ' AND '.join(conditions)
+        query += ' ORDER BY s.timestamp DESC'
+        cursor.execute(query, tuple(params))
+        rows = cursor.fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        print(f"Error fetching ASHA surveys: {e}")
+        return []
+
+def get_phc_alerts():
+    """Returns all health surveys with Warning or Critical risk level for PHC monitoring."""
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        cursor.execute('''
+            SELECT s.*, 
+                   u_patient.full_name as patient_name,
+                   u_patient.phone as patient_phone,
+                   u_patient.state as patient_state,
+                   u_asha.full_name as asha_name,
+                   u_asha.phone as asha_phone
+            FROM asha_health_surveys s
+            JOIN users u_patient ON s.patient_id = u_patient.id
+            JOIN users u_asha ON s.asha_worker_id = u_asha.id
+            WHERE s.risk_level IN ('Warning', 'Critical')
+            ORDER BY 
+                CASE s.risk_level WHEN 'Critical' THEN 0 WHEN 'Warning' THEN 1 END,
+                s.timestamp DESC
+        ''')
+        rows = cursor.fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        print(f"Error fetching PHC alerts: {e}")
+        return []
+
+def send_phc_message(from_govt_id, to_asha_id, patient_id, patient_name, message, message_type='INFO'):
+    """PHC officer sends a message to an ASHA worker about a specific patient."""
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        cursor = conn.cursor()
+        cursor.execute('''
+            INSERT INTO phc_messages (from_govt_id, to_asha_id, patient_id, patient_name, message, message_type)
+            VALUES (?, ?, ?, ?, ?, ?)
+        ''', (from_govt_id, to_asha_id, patient_id, patient_name, message, message_type))
+        conn.commit()
+        conn.close()
+        return True
+    except Exception as e:
+        print(f"Error sending PHC message: {e}")
+        return False
+
+def get_phc_messages(asha_id):
+    """Returns all PHC messages for a given ASHA worker."""
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        cursor.execute('''
+            SELECT m.*, u.full_name as from_officer_name
+            FROM phc_messages m
+            JOIN users u ON m.from_govt_id = u.id
+            WHERE m.to_asha_id = ?
+            ORDER BY m.timestamp DESC
+        ''', (asha_id,))
+        rows = cursor.fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        print(f"Error fetching PHC messages: {e}")
+        return []
+
+def get_all_phc_messages(govt_id=None):
+    """Returns all PHC messages sent between Govt officers and ASHA workers."""
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        if govt_id:
+            cursor.execute('''
+                SELECT m.*, 
+                       u_govt.full_name as from_officer_name,
+                       u_asha.full_name as to_asha_name,
+                       u_asha.phone as to_asha_phone
+                FROM phc_messages m
+                LEFT JOIN users u_govt ON m.from_govt_id = u_govt.id
+                LEFT JOIN users u_asha ON m.to_asha_id = u_asha.id
+                WHERE m.from_govt_id = ?
+                ORDER BY m.timestamp DESC
+            ''', (govt_id,))
+        else:
+            cursor.execute('''
+                SELECT m.*, 
+                       u_govt.full_name as from_officer_name,
+                       u_asha.full_name as to_asha_name,
+                       u_asha.phone as to_asha_phone
+                FROM phc_messages m
+                LEFT JOIN users u_govt ON m.from_govt_id = u_govt.id
+                LEFT JOIN users u_asha ON m.to_asha_id = u_asha.id
+                ORDER BY m.timestamp DESC
+            ''')
+        rows = cursor.fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        print(f"Error fetching all PHC messages: {e}")
+        return []
+
+def get_unread_phc_message_count(asha_id):
+    """Returns count of unread PHC messages for an ASHA worker."""
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        cursor = conn.cursor()
+        cursor.execute('SELECT COUNT(*) FROM phc_messages WHERE to_asha_id = ? AND is_read = 0', (asha_id,))
+        count = cursor.fetchone()[0]
+        conn.close()
+        return count
+    except Exception as e:
+        return 0
+
+def mark_phc_message_read(message_id):
+    """Marks a PHC message as read."""
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        cursor = conn.cursor()
+        cursor.execute('UPDATE phc_messages SET is_read = 1 WHERE id = ?', (message_id,))
+        conn.commit()
+        conn.close()
+        return True
+    except Exception as e:
+        return False
+
+def get_all_asha_workers():
+    """Returns all registered ASHA workers for PHC messaging."""
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, full_name, phone, email, state, unique_id FROM users WHERE LOWER(role) = 'asha_worker' ORDER BY full_name")
+        rows = cursor.fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        print(f"Error fetching ASHA workers: {e}")
+        return []
+
+def get_asha_survey_stats(asha_id):
+    """Returns survey stats for ASHA worker dashboard cards."""
+    stats = {'total_surveys': 0, 'critical_flags': 0, 'patients_covered': 0, 'unread_messages': 0}
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        cursor = conn.cursor()
+        cursor.execute('SELECT COUNT(*) FROM asha_health_surveys WHERE asha_worker_id = ?', (asha_id,))
+        stats['total_surveys'] = cursor.fetchone()[0]
+        cursor.execute("SELECT COUNT(*) FROM asha_health_surveys WHERE asha_worker_id = ? AND risk_level = 'Critical'", (asha_id,))
+        stats['critical_flags'] = cursor.fetchone()[0]
+        cursor.execute('SELECT COUNT(DISTINCT patient_id) FROM asha_health_surveys WHERE asha_worker_id = ?', (asha_id,))
+        stats['patients_covered'] = cursor.fetchone()[0]
+        cursor.execute('SELECT COUNT(*) FROM phc_messages WHERE to_asha_id = ? AND is_read = 0', (asha_id,))
+        stats['unread_messages'] = cursor.fetchone()[0]
+        conn.close()
+    except Exception as e:
+        print(f"Error fetching ASHA stats: {e}")
+    return stats

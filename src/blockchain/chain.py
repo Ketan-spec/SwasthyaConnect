@@ -25,8 +25,8 @@ import datetime
 from typing import Optional, List, Dict, Any
 
 # ── Path resolution ────────────────────────────────────────────────────────────
-_BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DB_NAME = os.path.join(_BASE_DIR, "data", "swasthya_v1.db")
+from src.utils.paths import get_db_path
+DB_NAME = get_db_path()
 
 # ── Block event types ──────────────────────────────────────────────────────────
 BLOCK_MEDICAL_RECORD    = "MEDICAL_RECORD_ADDED"
