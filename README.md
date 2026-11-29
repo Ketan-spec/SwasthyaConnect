@@ -9,20 +9,9 @@
 
 The **AI-Powered Digital Healthcare Management & Monitoring System** is a unified digital health platform designed to serve Patients, Doctors, Hospitals, and Government Health Authorities. It aligns with the Health Data Information & Management System (HDIMS) under the Health & Family Welfare Department, Government of NCT of Delhi.
 
-## 2. Team & Technical Contributions
 
-This platform was developed collaboratively with explicit technical domain and layer mapping for each member:
 
-- **Ketan:** Local Ollama AI Server Integration, Backend Multi-modal JSON Extraction Prompts, Dynamic Dashboard Manipulation, and Hybrid OCR Engine execution.  
-  *Tech Mapping:* **Ollama Engine** (using `qwen2:0.5b`/`mistral`), **PyMuPDF (`fitz`)** for rapid native PDF text streaming, and **Tesseract OCR (`pytesseract`/`Pillow`)** fallback extraction pipeline for scanned prescription images.
-- **Vedant:** Software Architecture Control, Component Lifecycle Binding, Programmatic UI Stiches, Signal/Slot Event Pipelines, and High-fidelity Report Document Exporters.  
-  *Tech Mapping:* Core event bridges linking background asynchronous worker threads (`QThread`) directly with GUI dispatchers, and **ReportLab** dynamic vector template rendering with registered dual-weight local typography assets (Noto Sans Devanagari).
-- **Anushka:** UI/UX Design System Construction, Global Palette Scaling, Responsive Interface Architectures, Medical Visual Aesthetics, and Interactive Component Lookups.  
-  *Tech Mapping:* Modern **PyQt6** layout orchestration built around deeply responsive Qt Style Sheet (QSS) parameter styling (`src/ui/styles.py`) delivering premium glassmorphic surfaces and high-contrast clinical reading frames.
-- **Bhushan:** Relational Database Engine Operations, Multi-table Schema Structuring, Statistical Windowing Aggregations, Seeding Automation, and System Persistence Bindings.  
-  *Tech Mapping:* Native **SQLite3** cursor interactions, multi-table cascade definitions linking historical logs (`users`, `prescriptions`, `appointments`), and real-time visualization layer translations powered by **pyqtgraph** (`PlotWidget`/`BarGraphItem`).
-
-## 3. Version 2.0 Release Highlights (HDIMS Blockchain & AI Overhaul)
+## 2. Version 2.0 Release Highlights (HDIMS Blockchain & AI Overhaul)
 
 - ⛓️ **Anti-Fraud Hospital-Government Resource Grant System**: Transparent, fraud-resistant resource requests & monetary disbursement pipeline logged immutably on a SHA-256 cryptographic blockchain.
 - 🔓 **Developer & Public Blockchain Explorer**: Direct access to full system cryptographic audit logs right from the main Login GUI (`⛓️ Developer Access: Blockchain Audit Log`).
@@ -31,7 +20,7 @@ This platform was developed collaboratively with explicit technical domain and l
 - 🎨 **Glassmorphic Healthcare UI**: Modernized dark mode aesthetic with frosted acrylic surfaces, sleek gradients, and responsive component styling.
 - 🔑 **Comprehensive Seed Credentials**: Out-of-the-box credential authentication for 50 Doctors (`doctors_credentials.txt`), 20 Hospitals (`hospitals_credentials.txt`), and 3 Government Officers (`govt_credentials.txt`).
 
-## 4. Core Problem Statement
+## 3. Core Problem Statement
 
 Healthcare data in India is currently scattered, paper-based, or siloed. Patients struggle to understand reports, and government hospitals lack transparent treatment tracking. Data is not structured for real-time monitoring or policy planning.
 
