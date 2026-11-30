@@ -14,12 +14,13 @@ echo Installing dependencies and PyInstaller...
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 
-echo Running PyInstaller...
+echo Running PyInstaller (Single-File EXE)...
+set PYINSTALLER_ONEFILE=1
 pyinstaller --noconfirm --clean SwasthyaConnect.spec
 
 echo.
 echo Build Complete!
-echo   Standalone Folder: dist\SwasthyaConnect\SwasthyaConnect.exe
-echo Copy the entire dist\SwasthyaConnect\ folder to any Windows PC to run.
+echo   Standalone Executable: dist\SwasthyaConnect.exe
+echo Copy dist\SwasthyaConnect.exe to any Windows PC to run.
 pause
 

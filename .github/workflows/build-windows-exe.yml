@@ -1,0 +1,40 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.9
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Initialize default database
+        run: |
+          python -c "from src.database import initialize_database; initialize_database()"
+
+      - name: Build single-file SwasthyaConnect.exe
+        env:
+          PYINSTALLER_ONEFILE: "1"
+        run: |
+          pyinstaller --noconfirm --clean SwasthyaConnect.spec
+
+      - name: Upload SwasthyaConnect.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SwasthyaConnect-Windows-EXE
+          path: dist/SwasthyaConnect.exe
+          retention-days: 30
