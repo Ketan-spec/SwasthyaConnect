@@ -11,6 +11,7 @@ env/
 
 # Ignore OS files
 .DS_Store
+Icon?
 
 # Ignore databases and CSVs
 *.db
