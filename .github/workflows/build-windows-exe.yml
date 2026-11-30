@@ -17,9 +17,10 @@ jobs:
         with:
           python-version: "3.9"
 
-      - name: Install dependencies
+      - name: Install dependencies (CPU-only PyTorch to keep EXE compact)
         run: |
           python -m pip install --upgrade pip
+          pip install "torch>=2.2.0" "torchvision>=0.17.0" --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt
 
       - name: Initialize default database
@@ -38,3 +39,4 @@ jobs:
           name: SwasthyaConnect-Windows-EXE
           path: dist/SwasthyaConnect.exe
           retention-days: 30
+
